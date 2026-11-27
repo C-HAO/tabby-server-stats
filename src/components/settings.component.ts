@@ -12,7 +12,7 @@ import {
     POPULAR_ICON_PRESETS
 } from '../config'
 
-const PRESETS_URL = 'https://raw.githubusercontent.com/kasuganosoras/tabby-server-stats/main/presets.json';
+const PRESETS_URL = 'https://raw.githubusercontent.com/C-HAO/tabby-server-stats/main/presets.json';
 
 @Component({
     template: `
@@ -810,7 +810,7 @@ export class ServerStatsSettingsComponent {
     }
 
     openGitHubLink() {
-        this.platform.openExternal('https://github.com/kasuganosoras/tabby-server-stats');
+        this.platform.openExternal('https://github.com/C-HAO/tabby-server-stats');
     }
 
     private updateColor(hex: string, opacity: number) {
