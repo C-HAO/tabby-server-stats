@@ -26,6 +26,12 @@ type TabInstance = {
 }
 
 const LOG_PATH = path.join(os.tmpdir(), 'tabby-server-stats.log')
+// Tab elements the bottom bar can attach to:
+//   ssh-tab     - SSH sessions (tabby-ssh)
+//   terminalTab - Tabby's local shell tab (tabby-local), selector 'terminalTab'.
+//                 This is also what cmd / PowerShell / WSL tabs use on Windows.
+const STATS_TAB_SELECTOR = 'ssh-tab, terminalTab'
+const STATS_TAB_TAGS = ['ssh-tab', 'terminaltab']
 let indexLogCounter = 0
 const logDebug = (message: string) => {
     if (!StatsService.isDebugEnabled) {
@@ -185,15 +191,15 @@ export default class ServerStatsModule {
         const style = document.createElement('style')
         style.setAttribute('data-server-stats-style', '1')
         style.textContent = `
-            ssh-tab.server-stats-tab {
+            .server-stats-tab {
                 display: flex;
                 flex-direction: column;
             }
-            ssh-tab.server-stats-tab > .server-stats-bottom-host {
+            .server-stats-tab > .server-stats-bottom-host {
                 flex: 0 0 auto;
                 width: 100%;
             }
-            ssh-tab.server-stats-tab > *:not(.server-stats-bottom-host) {
+            .server-stats-tab > *:not(.server-stats-bottom-host) {
                 flex: 1 1 auto;
                 min-height: 0;
             }
@@ -211,7 +217,7 @@ export default class ServerStatsModule {
             this.scheduleObserverRetry()
             return
         }
-        const candidates = content.querySelectorAll('ssh-tab')
+        const candidates = content.querySelectorAll(STATS_TAB_SELECTOR)
         const unattached: HTMLElement[] = []
         candidates.forEach(el => {
             const htmlEl = el as HTMLElement
@@ -243,11 +249,11 @@ export default class ServerStatsModule {
                 // Ignore DOM churn that happens *inside* an existing terminal tab.
                 // xterm.js continuously rewrites its own DOM (rendered output and the
                 // blinking cursor); reacting to that turned this observer into a CPU
-                // hot path (100% main-thread JS). New ssh-tab elements are inserted at
-                // the tab-host level, whose target is not inside an ssh-tab, so they
+                // hot path (100% main-thread JS). New tab elements are inserted at
+                // the tab-host level, whose target is not inside a tab, so they
                 // are still captured.
                 const target = mutation.target as HTMLElement
-                if (target && typeof target.closest === 'function' && target.closest('ssh-tab')) {
+                if (target && typeof target.closest === 'function' && target.closest(STATS_TAB_SELECTOR)) {
                     return
                 }
                 mutation.addedNodes.forEach(node => this.queueMutationNode(node, true))
@@ -324,15 +330,19 @@ export default class ServerStatsModule {
         }, 250)
     }
 
+    private isStatsTabElement(el: HTMLElement): boolean {
+        return Boolean(el && el.tagName && STATS_TAB_TAGS.indexOf(el.tagName.toLowerCase()) !== -1)
+    }
+
     private scanNodeForTabs(node: Node) {
         if (!(node instanceof HTMLElement)) {
             return
         }
-        if (node.tagName && node.tagName.toLowerCase() === 'ssh-tab') {
+        if (this.isStatsTabElement(node)) {
             this.attachToSshTab(node)
             return
         }
-        const inner = node.querySelectorAll('ssh-tab')
+        const inner = node.querySelectorAll(STATS_TAB_SELECTOR)
         inner.forEach(el => this.attachToSshTab(el as HTMLElement))
     }
 
@@ -340,13 +350,13 @@ export default class ServerStatsModule {
         if (!(node instanceof HTMLElement)) {
             return
         }
-        if (node.tagName && node.tagName.toLowerCase() === 'ssh-tab') {
+        if (this.isStatsTabElement(node)) {
             if (this.tabInstances.has(node)) {
                 this.detachFromTab(node)
             }
             return
         }
-        const inner = node.querySelectorAll('ssh-tab')
+        const inner = node.querySelectorAll(STATS_TAB_SELECTOR)
         inner.forEach(el => this.detachFromTab(el as HTMLElement))
     }
 

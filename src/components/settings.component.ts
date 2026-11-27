@@ -369,6 +369,9 @@ const PRESETS_URL = 'https://raw.githubusercontent.com/kasuganosoras/tabby-serve
                     <div class="form-text text-muted" style="font-size: 11px;" translate>
                         Command executed on the server. The output (number or text) will be displayed.
                     </div>
+                    <div class="form-text text-muted" style="font-size: 11px;" translate>
+                        Windows sessions run the command with PowerShell.
+                    </div>
                 </div>
 
                 <!-- 条件颜色规则区域 -->
