@@ -2,6 +2,8 @@ import { Component, Injectable, HostListener } from '@angular/core'
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser'
 import { ConfigService, PlatformService, TranslateService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
+import * as fs from 'fs'
+import * as path from 'path'
 import { 
     CustomMetric, 
     ColorCondition, 
@@ -17,26 +19,6 @@ const PRESETS_URL = 'https://raw.githubusercontent.com/C-HAO/tabby-server-stats/
 @Component({
     template: `
         <h3 translate>Server Stats</h3>
-        
-        <!-- 显示模式选择 -->
-        <div class="form-line">
-            <div class="header">
-                <div class="title" translate>Display Mode</div>
-                <div class="description" translate>Choose between floating panel or bottom bar</div>
-            </div>
-            <div class="btn-group">
-                <input type="radio" class="btn-check" name="displayMode" id="displayModeFloating" 
-                    autocomplete="off" value="floatingPanel"
-                    [(ngModel)]="config.store.plugin.serverStats.displayMode" 
-                    (ngModelChange)="save()">
-                <label class="btn btn-secondary" for="displayModeFloating" translate>Floating Panel</label>
-                <input type="radio" class="btn-check" name="displayMode" id="displayModeBottom" 
-                    autocomplete="off" value="bottomBar"
-                    [(ngModel)]="config.store.plugin.serverStats.displayMode" 
-                    (ngModelChange)="save()">
-                <label class="btn btn-secondary" for="displayModeBottom" translate>Bottom Bar</label>
-            </div>
-        </div>
 
         <!-- 样式配置 -->
         <div class="form-line">
@@ -131,11 +113,16 @@ const PRESETS_URL = 'https://raw.githubusercontent.com/C-HAO/tabby-server-stats/
         <div class="mt-4 mb-3">
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <h4 class="mb-0" translate>Preset Library</h4>
-                <button class="btn btn-info btn-sm text-white" (click)="fetchPresets()" [disabled]="loadingPresets">
-                    <i class="fas fa-cloud-download-alt me-1"></i>
-                    <span *ngIf="!loadingPresets" translate>Fetch from GitHub</span>
-                    <span *ngIf="loadingPresets" translate>Loading...</span>
-                </button>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-success btn-sm text-white" *ngIf="windowsPresets.length > 0" (click)="addWindowsPresets()">
+                        <i class="fas fa-plus me-1"></i><span translate>Add Windows Metrics</span>
+                    </button>
+                    <button class="btn btn-info btn-sm text-white" (click)="fetchPresets()" [disabled]="loadingPresets">
+                        <i class="fas fa-cloud-download-alt me-1"></i>
+                        <span *ngIf="!loadingPresets" translate>Fetch from GitHub</span>
+                        <span *ngIf="loadingPresets" translate>Loading...</span>
+                    </button>
+                </div>
             </div>
             <div class="text-muted" style="font-size: 13px;" translate>
                 Import commonly used metrics from the community
@@ -149,6 +136,7 @@ const PRESETS_URL = 'https://raw.githubusercontent.com/C-HAO/tabby-server-stats/
                             <span class="badge me-3" [style.background-color]="p.color || '#666'">
                                 {{ (p.type === 'progress' ? 'Progress Bar' : 'Text Value') | translate }}
                             </span>
+                            <span class="badge bg-dark me-3" *ngIf="p.platform">{{ p.platform === 'windows' ? 'Windows' : 'Linux/macOS' }}</span>
                             <div class="d-flex align-items-center">
                                 <span class="d-inline-flex align-items-center justify-content-center text-primary flex-shrink-0 me-2" *ngIf="p.icon" style="width: 18px; height: 18px;">
                                     <svg *ngIf="getSvgPath(p.icon)" viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
@@ -222,6 +210,8 @@ const PRESETS_URL = 'https://raw.githubusercontent.com/C-HAO/tabby-server-stats/
                             <span class="badge" [style.background-color]="metric.color || '#666'">
                                 {{ (metric.type === 'progress' ? 'Progress Bar' : 'Text Value') | translate }}
                             </span>
+
+                            <span class="badge bg-dark" *ngIf="metric.platform">{{ metric.platform === 'windows' ? 'Windows' : 'Linux/macOS' }}</span>
 
                             <span class="badge bg-secondary" *ngIf="metric.interval" title="{{ 'Execution Interval' | translate }}">
                                 <i class="fas fa-clock me-1"></i>{{ metric.interval }}s
@@ -357,6 +347,14 @@ const PRESETS_URL = 'https://raw.githubusercontent.com/C-HAO/tabby-server-stats/
                 <div class="col-md-3">
                     <label class="form-label" translate>Timeout (sec)</label>
                     <input type="number" min="1" class="form-control form-control-sm" [(ngModel)]="currentMetric.timeout" placeholder="15s">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" translate>Platform</label>
+                    <select class="form-select form-select-sm" [(ngModel)]="metricPlatform">
+                        <option value="" translate>All platforms</option>
+                        <option value="windows">Windows</option>
+                        <option value="posix" translate>Linux &amp; macOS</option>
+                    </select>
                 </div>
                 <div class="col-12">
                     <label class="form-label" translate>Command (Shell)</label>
@@ -510,6 +508,7 @@ export class ServerStatsSettingsComponent {
     iconPresets = POPULAR_ICON_PRESETS;
     
     // 预设相关
+    bundledPresets: Partial<CustomMetric>[] = [];
     presets: Partial<CustomMetric>[] = [];
     loadingPresets = false;
     fetchError = false;
@@ -518,7 +517,20 @@ export class ServerStatsSettingsComponent {
         private platform: PlatformService,
         public config: ConfigService,
         private sanitizer: DomSanitizer
-    ) {}
+    ) {
+        this.bundledPresets = this.loadBundledPresets();
+        this.presets = this.bundledPresets;
+    }
+
+    // The package ships presets.json, so the preset list (and the Windows set) works offline.
+    private loadBundledPresets(): Partial<CustomMetric>[] {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'presets.json'), 'utf8'));
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
 
     @HostListener('document:click')
     onDocumentClick() {
@@ -579,6 +591,18 @@ export class ServerStatsSettingsComponent {
         };
         reader.readAsDataURL(file);
         event.target.value = '';
+    }
+
+    get metricPlatform(): string {
+        return this.currentMetric.platform || '';
+    }
+
+    set metricPlatform(value: string) {
+        this.currentMetric.platform = (value === 'windows' || value === 'posix') ? value : undefined;
+    }
+
+    get windowsPresets(): Partial<CustomMetric>[] {
+        return this.presets.filter(p => p.platform === 'windows');
     }
 
     get defaultInterval(): number {
@@ -656,7 +680,6 @@ export class ServerStatsSettingsComponent {
     async fetchPresets() {
         this.loadingPresets = true;
         this.fetchError = false;
-        this.presets = [];
 
         try {
             const response = await fetch(PRESETS_URL);
@@ -664,7 +687,16 @@ export class ServerStatsSettingsComponent {
             
             const data = await response.json();
             if (Array.isArray(data)) {
-                this.presets = data;
+                // Keep bundled presets the remote list does not have yet (e.g. the Windows set
+                // before presets.json is pushed to the default branch).
+                const merged: Partial<CustomMetric>[] = [...data];
+                for (const local of this.bundledPresets) {
+                    const exists = merged.some(p => (p.label || '') === (local.label || '') && (p.command || '') === (local.command || ''));
+                    if (!exists) {
+                        merged.push(local);
+                    }
+                }
+                this.presets = merged;
             } else {
                 throw new Error('Invalid format');
             }
@@ -676,12 +708,8 @@ export class ServerStatsSettingsComponent {
         }
     }
 
-    addPreset(preset: Partial<CustomMetric>) {
-        if (!this.config.store.plugin.serverStats.customMetrics) {
-            this.config.store.plugin.serverStats.customMetrics = [];
-        }
-
-        const newMetric: CustomMetric = {
+    private buildMetricFromPreset(preset: Partial<CustomMetric>): CustomMetric {
+        return {
             id: Date.now().toString() + Math.random().toString().slice(2, 5),
             label: preset.label || 'New',
             command: preset.command || '',
@@ -691,11 +719,45 @@ export class ServerStatsSettingsComponent {
             maxValue: preset.maxValue || 100,
             suffix: preset.suffix || '',
             interval: preset.interval,
+            timeout: preset.timeout,
+            platform: preset.platform,
             colorRules: preset.colorRules ? JSON.parse(JSON.stringify(preset.colorRules)) : []
         };
+    }
 
-        this.config.store.plugin.serverStats.customMetrics.push(newMetric);
+    addPreset(preset: Partial<CustomMetric>) {
+        if (!this.config.store.plugin.serverStats.customMetrics) {
+            this.config.store.plugin.serverStats.customMetrics = [];
+        }
+
+        this.config.store.plugin.serverStats.customMetrics.push(this.buildMetricFromPreset(preset));
         this.save();
+    }
+
+    addWindowsPresets() {
+        const presets = this.windowsPresets;
+        if (presets.length === 0) {
+            return;
+        }
+        if (!this.config.store.plugin.serverStats.customMetrics) {
+            this.config.store.plugin.serverStats.customMetrics = [];
+        }
+
+        // Skip labels that are already configured, so clicking twice does not duplicate the set.
+        const existing = new Set(this.customMetrics.map(m => (m.label || '').toLowerCase()));
+        let added = 0;
+        for (const preset of presets) {
+            const label = (preset.label || '').toLowerCase();
+            if (existing.has(label)) {
+                continue;
+            }
+            this.config.store.plugin.serverStats.customMetrics.push(this.buildMetricFromPreset(preset));
+            existing.add(label);
+            added++;
+        }
+        if (added > 0) {
+            this.save();
+        }
     }
 
     editMetric(index: number) {
@@ -731,6 +793,7 @@ export class ServerStatsSettingsComponent {
             suffix: this.currentMetric.suffix,
             interval: this.currentMetric.interval ? Number(this.currentMetric.interval) : undefined,
             timeout: this.currentMetric.timeout ? Number(this.currentMetric.timeout) : undefined,
+            platform: this.currentMetric.platform,
             colorRules: this.currentMetric.colorRules && this.currentMetric.colorRules.length > 0 
                 ? JSON.parse(JSON.stringify(this.currentMetric.colorRules)) 
                 : []

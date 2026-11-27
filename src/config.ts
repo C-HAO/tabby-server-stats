@@ -9,6 +9,8 @@ export interface ColorCondition {
     color: string
 }
 
+export type MetricPlatform = 'posix' | 'windows';
+
 export interface CustomMetric {
     id: string
     label?: string
@@ -20,6 +22,8 @@ export interface CustomMetric {
     maxValue?: number
     interval?: number
     timeout?: number
+    // Undefined (or absent) runs on every session; otherwise only on the matching target OS.
+    platform?: MetricPlatform
     colorRules?: ColorCondition[]
 }
 
@@ -119,15 +123,10 @@ export class ServerStatsConfigProvider extends ConfigProvider {
     defaults = {
         plugin: {
             serverStats: {
-                enabled: true,
-                displayMode: 'bottomBar',
                 defaultInterval: 3,
                 debugLogging: false,
-                location: { x: null, y: null },
                 style: {
-                    background: 'rgba(20, 20, 20, 0.90)',
-                    size: 100,
-                    layout: 'vertical'
+                    background: 'rgba(20, 20, 20, 0.90)'
                 },
                 defaultMetrics: {
                     cpu: true,

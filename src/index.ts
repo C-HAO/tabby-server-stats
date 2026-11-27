@@ -2,9 +2,8 @@ import { NgModule, ComponentFactoryResolver, ApplicationRef, Injector, EmbeddedV
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { NgbModule } from '@ng-bootstrap/ng-bootstrap'
-import TabbyCoreModule, { ToolbarButtonProvider, ConfigProvider, TranslateService, AppService, ConfigService } from 'tabby-core'
+import TabbyCoreModule, { ConfigProvider, TranslateService, AppService, ConfigService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
-import { NgChartsModule } from 'ng2-charts'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -12,8 +11,6 @@ import * as path from 'path'
 import { ServerStatsConfigProvider } from './config'
 import { TRANSLATIONS } from './translations'
 import { StatsService } from './services/stats.service'
-import { StatsToolbarButtonProvider } from './toolbar-button.provider'
-import { ServerStatsFloatingPanelComponent } from './components/floating-panel.component'
 import { ServerStatsBottomBarComponent } from './components/bottom-bar.component'
 import { ServerStatsSettingsComponent, ServerStatsSettingsTabProvider } from './components/settings.component'
 
@@ -52,20 +49,17 @@ const logDebug = (message: string) => {
 }
 
 @NgModule({
-    imports: [CommonModule, FormsModule, NgChartsModule, TabbyCoreModule, NgbModule], 
-    declarations: [ServerStatsFloatingPanelComponent, ServerStatsBottomBarComponent, ServerStatsSettingsComponent],
-    entryComponents: [ServerStatsFloatingPanelComponent, ServerStatsBottomBarComponent, ServerStatsSettingsComponent],
+    imports: [CommonModule, FormsModule, TabbyCoreModule, NgbModule], 
+    declarations: [ServerStatsBottomBarComponent, ServerStatsSettingsComponent],
+    entryComponents: [ServerStatsBottomBarComponent, ServerStatsSettingsComponent],
     providers: [
         { provide: ConfigProvider, useClass: ServerStatsConfigProvider, multi: true },
-        { provide: ToolbarButtonProvider, useClass: StatsToolbarButtonProvider, multi: true },
         { provide: SettingsTabProvider, useClass: ServerStatsSettingsTabProvider, multi: true }, 
         StatsService
     ]
 })
 export default class ServerStatsModule {
-    private floatingRef: any = null
-    private floatingElem: HTMLElement | null = null
-    private activeDisplayMode: string | null = null
+    private bottomBarStarted = false
     private tabInstances: WeakMap<HTMLElement, TabInstance> = new WeakMap()
     private attachedTabs = new Set<HTMLElement>()
     private tabElementMap = new Map<HTMLElement, any>()
@@ -109,19 +103,15 @@ export default class ServerStatsModule {
         this.config.ready$.subscribe(() => {
             setTimeout(() => {
                 logDebug('[event] config.ready')
-                this.safeRun('applyDisplayMode:ready', () => this.applyDisplayMode(this.getDisplayMode()))
+                this.safeRun('startBottomBars:ready', () => this.startBottomBars())
             }, 500);
         })
 
         this.config.changed$.subscribe(() => {
             logDebug('[event] config.changed')
-            this.safeRun('applyDisplayMode:changed', () => this.applyDisplayMode(this.getDisplayMode()))
+            this.safeRun('startBottomBars:changed', () => this.startBottomBars())
         })
         logDebug('[init] constructor end')
-    }
-
-    private getDisplayMode() {
-        return this.config?.store?.plugin?.serverStats?.displayMode || 'bottomBar'
     }
 
     private safeRun(label: string, fn: () => void) {
@@ -136,38 +126,16 @@ export default class ServerStatsModule {
         }
     }
 
-    private applyDisplayMode(mode: string) {
-        logDebug(`[state] applyDisplayMode ${mode}`)
-        const previousMode = this.activeDisplayMode
-        this.activeDisplayMode = mode
-
-        if (previousMode === mode) {
-            if (mode === 'bottomBar' && this.attachedTabs.size === 0) {
-                this.initializePerTabBars()
+    private startBottomBars() {
+        this.safeRun('ensureGlobalStyle', () => this.ensureGlobalStyle())
+        if (this.bottomBarStarted) {
+            if (this.attachedTabs.size === 0) {
+                this.safeRun('attachExistingTabs', () => this.attachExistingTabs())
             }
             return
         }
-
-        this.destroyFloating()
-        this.teardownAllTabs()
-
-        if (mode === 'floatingPanel') {
-            this.safeRun('createFloatingPanel', () => this.createFloatingPanel())
-        } else {
-            this.safeRun('ensureGlobalStyle', () => this.ensureGlobalStyle())
-            this.safeRun('initializePerTabBars', () => this.initializePerTabBars())
-        }
-    }
-
-    private createFloatingPanel() {
-        logDebug('[state] createFloatingPanel')
-        const floatingFactory = this.componentFactoryResolver.resolveComponentFactory(ServerStatsFloatingPanelComponent)
-        this.floatingRef = floatingFactory.create(this.injector)
-        this.appRef.attachView(this.floatingRef.hostView)
-        this.floatingElem = (this.floatingRef.hostView as EmbeddedViewRef<any>).rootNodes[0] as HTMLElement
-        document.body.appendChild(this.floatingElem);
-        this.floatingRef.changeDetectorRef.detectChanges();
-        setTimeout(() => this.floatingRef.instance.checkAndFetch(), 100);
+        this.bottomBarStarted = true
+        this.safeRun('initializePerTabBars', () => this.initializePerTabBars())
     }
 
     private initializePerTabBars() {
@@ -321,12 +289,10 @@ export default class ServerStatsModule {
         logDebug('[state] scheduleObserverRetry')
         this.observerRetry = window.setTimeout(() => {
             this.observerRetry = null
-            if (this.activeDisplayMode === 'bottomBar') {
-                logDebug('[state] observerRetry tick')
-                this.safeRun('ensureGlobalStyle:retry', () => this.ensureGlobalStyle())
-                this.safeRun('attachExistingTabs:retry', () => this.attachExistingTabs())
-                this.safeRun('startMutationObserver:retry', () => this.startMutationObserver())
-            }
+            logDebug('[state] observerRetry tick')
+            this.safeRun('ensureGlobalStyle:retry', () => this.ensureGlobalStyle())
+            this.safeRun('attachExistingTabs:retry', () => this.attachExistingTabs())
+            this.safeRun('startMutationObserver:retry', () => this.startMutationObserver())
         }, 250)
     }
 
@@ -365,17 +331,11 @@ export default class ServerStatsModule {
             return
         }
         this.scanTimer = window.setInterval(() => {
-            if (this.activeDisplayMode !== 'bottomBar') {
-                return
-            }
             this.attachExistingTabs()
         }, 1500)
     }
 
     private attachToSshTab(sshTabEl: HTMLElement) {
-        if (this.activeDisplayMode !== 'bottomBar') {
-            return
-        }
         if (!sshTabEl || this.tabInstances.has(sshTabEl) || sshTabEl.getAttribute('data-ss-attached') === '1') {
             return
         }
@@ -500,14 +460,6 @@ export default class ServerStatsModule {
         }
 
         const runPoll = async () => {
-            const isEnabled = this.config?.store?.plugin?.serverStats?.enabled
-            const displayMode = this.getDisplayMode()
-            if (!isEnabled || displayMode !== 'bottomBar') {
-                if ((barRef.instance as any).hideExternal) {
-                    (barRef.instance as any).hideExternal()
-                }
-                return
-            }
             const result = await collector()
             if (!result) {
                 return
@@ -535,14 +487,6 @@ export default class ServerStatsModule {
         }
 
         const syncOnConfigChange = () => {
-            const isEnabled = this.config?.store?.plugin?.serverStats?.enabled
-            const displayMode = this.getDisplayMode()
-            if (!isEnabled || displayMode !== 'bottomBar') {
-                if ((barRef.instance as any).hideExternal) {
-                    (barRef.instance as any).hideExternal()
-                }
-                return
-            }
             if ((barRef.instance as any).setExternalLoading) {
                 (barRef.instance as any).setExternalLoading(true)
             }
@@ -712,41 +656,5 @@ export default class ServerStatsModule {
                 this.disposables.push(() => sub.unsubscribe())
             }
         })
-    }
-
-    private destroyFloating() {
-        if (this.floatingRef) {
-            try {
-                this.appRef.detachView(this.floatingRef.hostView)
-            } catch {}
-            this.floatingRef.destroy()
-            if (this.floatingElem && this.floatingElem.parentNode) {
-                this.floatingElem.parentNode.removeChild(this.floatingElem)
-            }
-            this.floatingRef = null
-            this.floatingElem = null
-        }
-    }
-
-    private teardownAllTabs() {
-        if (this.observer) {
-            this.observer.disconnect()
-            this.observer = null
-        }
-        if (this.scanTimer) {
-            clearInterval(this.scanTimer)
-            this.scanTimer = null
-        }
-        this.disposables.forEach(fn => fn())
-        this.disposables = []
-        this.attachedTabs.forEach(el => {
-            const instance = this.tabInstances.get(el)
-            if (instance) {
-                instance.teardown()
-            }
-        })
-        this.attachedTabs.clear()
-        this.tabInstances = new WeakMap()
-        this.tabElementMap.clear()
     }
 }

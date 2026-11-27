@@ -138,5 +138,67 @@
         "color": "#ff7675"
       }
     ]
+  },
+  {
+    "label": "GPU",
+    "command": "$s=Get-Command nvidia-smi -ErrorAction SilentlyContinue; if($s){ & $s.Source --query-gpu=utilization.gpu --format=csv,noheader,nounits } else { 0 }",
+    "type": "progress",
+    "icon": "microchip",
+    "color": "#76b900",
+    "interval": 5,
+    "timeout": 20,
+    "maxValue": 100,
+    "suffix": "%",
+    "platform": "windows"
+  },
+  {
+    "label": "Uptime",
+    "command": "$u=(Get-Date)-(Get-CimInstance Win32_OperatingSystem).LastBootUpTime; \"{0}d {1}h\" -f [int]$u.TotalDays,$u.Hours",
+    "type": "text",
+    "icon": "clock",
+    "color": "#00b894",
+    "interval": 60,
+    "suffix": "",
+    "platform": "windows"
+  },
+  {
+    "label": "Processes",
+    "command": "(Get-Process).Count",
+    "type": "text",
+    "icon": "tasks",
+    "color": "#0984e3",
+    "interval": 10,
+    "suffix": "",
+    "platform": "windows"
+  },
+  {
+    "label": "Disk Free",
+    "command": "$d=Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=3\" | Where-Object DeviceID -eq $env:SystemDrive; [math]::Round($d.FreeSpace/1GB,1)",
+    "type": "text",
+    "icon": "hdd",
+    "color": "#00b894",
+    "interval": 30,
+    "suffix": "GB",
+    "platform": "windows"
+  },
+  {
+    "label": "Memory Free",
+    "command": "[math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB,1)",
+    "type": "text",
+    "icon": "memory",
+    "color": "#6c5ce7",
+    "interval": 10,
+    "suffix": "GB",
+    "platform": "windows"
+  },
+  {
+    "label": "Docker",
+    "command": "(docker ps -q 2>$null | Measure-Object).Count",
+    "type": "text",
+    "icon": "docker",
+    "color": "#0db7ed",
+    "interval": 10,
+    "suffix": "run",
+    "platform": "windows"
   }
 ]

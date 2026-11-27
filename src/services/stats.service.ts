@@ -114,6 +114,21 @@ export class StatsService {
         };
     }
 
+    /**
+     * Platform of an already-probed session, for callers that need it synchronously
+     * (rendering the custom metrics that belong to the current target).
+     * Returns null while an SSH target is still unprobed.
+     */
+    public getPlatformKind(session: any): 'posix' | 'windows' | null {
+        if (!session) return null;
+        const cache = this.serverCaches.get(this.getServerKey(session));
+        if (cache?.platformKind) return cache.platformKind;
+        if (!this.getSshClient(session)) {
+            return process.platform === 'win32' ? 'windows' : 'posix';
+        }
+        return null;
+    }
+
     isPlatformSupport(session: any): boolean {
         if (!session || session.open === false) {
             return false;
@@ -244,8 +259,9 @@ export class StatsService {
         );
 
         // Check which custom metrics are due
+        const activeCustomMetrics = customMetrics.filter(m => !m.platform || m.platform === platformKind);
         const dueCustomMetrics: CustomMetric[] = [];
-        for (const m of customMetrics) {
+        for (const m of activeCustomMetrics) {
             let state = cache.metricStates.get(m.id);
             if (!state) {
                 state = { lastAttempt: 0, lastSuccess: 0, value: '-', isFetching: false };

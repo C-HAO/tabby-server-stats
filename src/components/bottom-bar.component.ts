@@ -63,10 +63,10 @@ import { CustomMetric, evaluateColor, formatFontAwesomeIcon, getSvgPresetPath, i
                             </div>
                         </div>
                     </div>
-                    <div class="stat-separator" *ngIf="customMetrics.length > 0 || defaultMetrics.net"></div>
+                    <div class="stat-separator" *ngIf="visibleMetrics.length > 0 || defaultMetrics.net"></div>
                 </ng-container>
 
-                <ng-container *ngFor="let metric of customMetrics; let i = index">
+                <ng-container *ngFor="let metric of visibleMetrics; let i = index">
                     <div class="stat-section">
                         <div class="stat-label">
                             <ng-container *ngIf="metric.icon">
@@ -206,6 +206,13 @@ export class ServerStatsBottomBarComponent implements OnInit, OnDestroy {
         return this.config?.store?.plugin?.serverStats?.showDefaultIcons !== false;
     }
 
+    // Metrics tagged with the other platform are hidden instead of rendering permanent "-"/"Err:".
+    get visibleMetrics(): CustomMetric[] {
+        const session = this.boundSession || this.resolveSession();
+        const kind = session ? this.statsService.getPlatformKind(session) : null;
+        return this.customMetrics.filter(m => !m.platform || !kind || m.platform === kind);
+    }
+
     getCpuColor(): string {
         const cpu = this.currentStats.cpu;
         if (cpu < 50) return '#2ecc71';
@@ -267,7 +274,7 @@ export class ServerStatsBottomBarComponent implements OnInit, OnDestroy {
 
     // 获取自定义指标的值
     getCustomValue(index: number): string {
-        const metric = this.customMetrics[index];
+        const metric = this.visibleMetrics[index];
         if (!metric) return '-';
         if (this.currentStats?.custom) {
             const found = this.currentStats.custom.find((c: any) => c.id === metric.id);
@@ -307,7 +314,7 @@ export class ServerStatsBottomBarComponent implements OnInit, OnDestroy {
 
     shouldShowSeparator(index: number): boolean {
         if (this.defaultMetrics.net) return true;
-        return index < this.customMetrics.length - 1;
+        return index < this.visibleMetrics.length - 1;
     }
 
     getIconClass(icon?: string): string {
@@ -348,8 +355,8 @@ export class ServerStatsBottomBarComponent implements OnInit, OnDestroy {
         const val = parseFloat(valStr);
         if (isNaN(val)) return 0;
         
-        const metric = this.customMetrics[index];
-        const max = metric.maxValue || 100;
+        const metric = this.visibleMetrics[index];
+        const max = (metric && metric.maxValue) || 100;
         return Math.min(100, Math.max(0, (val / max) * 100));
     }
 
@@ -431,21 +438,9 @@ export class ServerStatsBottomBarComponent implements OnInit, OnDestroy {
             return;
         }
 
-        const isEnabled = this.config?.store?.plugin?.serverStats?.enabled;
-        const displayMode = this.config?.store?.plugin?.serverStats?.displayMode || 'bottomBar';
-        
-        if (displayMode !== 'bottomBar') {
-            if (this.visible) {
-                this.visible = false;
-                this.loading = true;
-                this.cdr.detectChanges();
-            }
-            return;
-        }
-
         const session = this.resolveSession();
 
-        if (!isEnabled || !session || session.open === false) {
+        if (!session || session.open === false) {
             if (this.visible) {
                 this.visible = false;
                 this.loading = true;
